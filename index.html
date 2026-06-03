@@ -1376,4 +1376,117 @@
             text += `📌【綜合長期照顧處置】：\n`;
             text += `由於該長輩多項能力退化且日常起居已有失能傾向，建議協助家屬直撥【1966 長照專線】，由照管中心指派個管師，並媒合【屏東分區 A 單位】（A辦電話可於上方資源列表查詢）進行一條龍居家照護配置。\n`;
             text += `----------------------------------------------\n`;
-            text += `第一線評估人員追蹤備註：本案完成轉介後，請務必於 2~4 週內進行電話關懷或家
+            text += `第一線評估人員追蹤備註：本案完成轉介後，請務必於 2~4 週內進行電話關懷或家訪「閉環追蹤」，落實長輩轉介到位。`;
+
+            document.getElementById('referral-result').value = text;
+        }
+
+        function copyReferralText() {
+            const planText = document.getElementById('referral-result').value;
+            if (!planText) {
+                showToast("⚠️ 請先在左側個案列表點選「啟動轉介對接」！");
+                return;
+            }
+            copyToClipboard(planText, "✅ 轉介計畫與對話勸導書已成功複製！可直接貼在 LINE、公文或個案系統中。");
+        }
+
+        // 12. 輔助轉換函數
+        function getRegionShortName(region) {
+            const map = { north: "北", central: "中", south: "南" };
+            return map[region] || "";
+        }
+
+        function getRegionName(region) {
+            const map = { north: "屏北地區", central: "屏中地區", south: "屏南地區" };
+            return map[region] || "";
+        }
+
+        function getCapacityName(cap) {
+            const map = {
+                cognitive: "認知力",
+                mobility: "行動力",
+                nutrition: "營養力",
+                vision: "視力",
+                hearing: "聽力",
+                depression: "情緒力"
+            };
+            return map[cap] || "";
+        }
+
+        function getCapacityIcon(cap) {
+            const map = {
+                cognitive: "🧠",
+                mobility: "🚶",
+                nutrition: "🍏",
+                vision: "👁️",
+                hearing: "👂",
+                depression: "😢"
+            };
+            return map[cap] || "";
+        }
+
+        function getTypeName(type) {
+            const map = {
+                medical: "醫療院所",
+                community: "非醫療/社區",
+                aid: "輔具中心",
+                ltc: "長照/諮詢"
+            };
+            return map[type] || "";
+        }
+
+        function getAreaMentalCenterName(area) {
+            const map = {
+                north: "屏東市心衛中心 / 08-737-0123",
+                central: "潮州心衛中心 / 08-789-1311",
+                south: "恆春心衛中心 / 08-888-2911"
+            };
+            return map[area] || "屏東市心衛中心";
+        }
+
+        // 13. 相容性極佳的複製剪貼簿
+        function copyToClipboard(text, successMessage) {
+            const textarea = document.createElement("textarea");
+            textarea.value = text;
+            textarea.style.position = "fixed";
+            document.body.appendChild(textarea);
+            textarea.select();
+            try {
+                const successful = document.execCommand('copy');
+                if (successful) {
+                    showToast(successMessage);
+                } else {
+                    showToast("❌ 複製失敗，請手動選取複製。");
+                }
+            } catch (err) {
+                showToast("❌ 瀏覽器安全性限制，請手動複製。");
+            }
+            document.body.removeChild(textarea);
+        }
+
+        // 自定義 Toast 模組
+        function showToast(message) {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            toast.className = "bg-slate-900 text-white text-xs font-semibold px-4 py-3 rounded-xl shadow-lg border border-slate-700 flex items-center justify-between gap-3 transform transition duration-300 translate-y-2 opacity-0";
+            toast.innerHTML = `
+                <div class="flex items-center gap-2">
+                    <span class="text-emerald-400"><i class="fa-solid fa-circle-check"></i></span>
+                    <span>${message}</span>
+                </div>
+                <button class="text-slate-400 hover:text-white" onclick="this.parentElement.remove()"><i class="fa-solid fa-xmark"></i></button>
+            `;
+            container.appendChild(toast);
+            
+            setTimeout(() => {
+                toast.classList.remove('translate-y-2', 'opacity-0');
+            }, 10);
+
+            setTimeout(() => {
+                toast.classList.add('translate-y-2', 'opacity-0');
+                setTimeout(() => toast.remove(), 300);
+            }, 4500);
+        }
+    </script>
+</body>
+</html>
