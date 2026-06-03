@@ -1,0 +1,1379 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>屏東縣 ICOPE 互動式資源地圖與個案列冊系統</title>
+    <!-- 引入 Tailwind CSS 與 Inter/Noto Sans 字型 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Noto+Sans+TC:wght@300;400;500;700&display=swap" rel="stylesheet">
+    <!-- FontAwesome 圖示 -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <!-- 引入 Leaflet 地圖套件 (用來載入 Google Maps 圖資) -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css" />
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+
+    <!-- STYLE 區塊：優化地圖、排版與滾動 -->
+    <style>
+        body {
+            font-family: 'Inter', 'Noto Sans TC', sans-serif;
+            background-color: #f1f5f9;
+        }
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+        /* 地圖高度與容器樣式 */
+        #map {
+            height: 520px;
+            width: 100%;
+            border-radius: 1rem;
+            z-index: 10;
+        }
+        /* 自訂 Leaflet Popup 樣式 */
+        .leaflet-popup-content-wrapper {
+            border-radius: 12px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.15);
+            padding: 4px;
+        }
+        .leaflet-popup-content {
+            font-family: 'Noto Sans TC', sans-serif;
+            margin: 10px;
+        }
+        /* 頁籤過渡動畫 */
+        .tab-content {
+            display: none;
+        }
+        .tab-content.active {
+            display: block;
+        }
+    </style>
+</head>
+<body class="min-h-screen text-slate-800 flex flex-col">
+
+    <!-- 頂部導航列 -->
+    <header class="bg-gradient-to-r from-teal-700 to-emerald-700 text-white shadow-md sticky top-0 z-40">
+        <div class="max-w-7xl mx-auto px-4 py-3 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+            <div class="flex items-center space-x-3">
+                <div class="bg-white/20 p-2 rounded-xl backdrop-blur-sm">
+                    <i class="fa-solid fa-map-location-dot text-2xl text-yellow-300"></i>
+                </div>
+                <div>
+                    <h1 class="text-lg md:text-xl font-bold tracking-wide flex items-center gap-2">
+                        屏東縣 ICOPE 智慧轉介與個案管理系統
+                        <span class="text-xs bg-yellow-400 text-slate-900 font-bold px-2 py-0.5 rounded-full">v2.0 Google Map 版</span>
+                    </h1>
+                    <p class="text-[11px] text-teal-100 mt-0.5 font-light">長者六力異常雙向轉介實務指引：整合 Google 實體定位與 LocalStorage 個案列冊</p>
+                </div>
+            </div>
+            <!-- 右側功能統計 -->
+            <div class="flex items-center space-x-3 text-xs bg-black/20 px-3 py-1.5 rounded-lg self-start md:self-auto">
+                <div class="flex items-center gap-1.5">
+                    <i class="fa-solid fa-users text-emerald-400"></i>
+                    <span>列冊長輩：<strong id="stat-total-cases" class="text-white text-sm">0</strong> 人</span>
+                </div>
+                <span class="text-teal-300/40">|</span>
+                <div class="flex items-center gap-1.5">
+                    <i class="fa-solid fa-triangle-exclamation text-yellow-400"></i>
+                    <span>今日待追蹤異常：<strong id="stat-abnormal-cases" class="text-white text-sm">0</strong> 案</span>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- 主體內容區 (雙欄結構) -->
+    <main class="flex-grow max-w-7xl w-full mx-auto px-4 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+        <!-- 左側控制面板：含「個案列冊管理」與「資源篩選」雙頁籤 -->
+        <section class="lg:col-span-5 flex flex-col gap-6">
+            
+            <!-- 頁籤切換按鈕組 -->
+            <div class="bg-white p-2 rounded-2xl shadow-sm border border-slate-100 flex gap-2">
+                <button onclick="switchTab('tab-cases')" id="btn-tab-cases" class="flex-1 py-3 px-4 rounded-xl font-bold text-xs md:text-sm text-center flex items-center justify-center gap-2 transition bg-teal-600 text-white shadow-sm">
+                    <i class="fa-solid fa-user-pen"></i>
+                    <span>個案列冊管理</span>
+                </button>
+                <button onclick="switchTab('tab-resources')" id="btn-tab-resources" class="flex-1 py-3 px-4 rounded-xl font-bold text-xs md:text-sm text-center flex items-center justify-center gap-2 transition text-slate-600 hover:bg-slate-50">
+                    <i class="fa-solid fa-magnifying-glass-location"></i>
+                    <span>資源過濾與查詢</span>
+                </button>
+            </div>
+
+            <!-- 頁籤一：個案列冊管理區 -->
+            <div id="tab-cases" class="tab-content active flex flex-col gap-4">
+                
+                <!-- 新增個案表單 -->
+                <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-100">
+                    <h3 class="font-bold text-slate-800 text-sm mb-3 flex items-center gap-2">
+                        <i class="fa-solid fa-user-plus text-teal-600"></i>
+                        <span>新增 ICOPE 篩檢長輩</span>
+                    </h3>
+                    
+                    <form id="case-form" onsubmit="handleAddCase(event)" class="space-y-3">
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-xxs font-bold text-slate-500 mb-1">長輩姓名</label>
+                                <input type="text" id="case-name" required placeholder="如：林阿公" class="w-full text-xs bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-2 focus:outline-none focus:ring-1 focus:ring-teal-500 focus:bg-white transition">
+                            </div>
+                            <div>
+                                <label class="block text-xxs font-bold text-slate-500 mb-1">常居分區</label>
+                                <select id="case-area" required class="w-full text-xs bg-slate-50 border border-slate-200 rounded-lg px-2 py-2 focus:outline-none focus:ring-1 focus:ring-teal-500 focus:bg-white transition">
+                                    <option value="north">屏北地區（屏市、九如、里港、鹽埔、高樹等）</option>
+                                    <option value="central">屏中地區（潮州、萬丹、內埔、萬巒、新園等）</option>
+                                    <option value="south">屏南地區（東港、恆春、枋寮、林邊、琉球等）</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-xxs font-bold text-slate-500 mb-1">聯絡電話 (選填)</label>
+                                <input type="text" id="case-phone" placeholder="09XX-XXX-XXX" class="w-full text-xs bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-2 focus:outline-none focus:ring-1 focus:ring-teal-500 transition">
+                            </div>
+                            <div>
+                                <label class="block text-xxs font-bold text-slate-500 mb-1">評估日期</label>
+                                <input type="date" id="case-date" required class="w-full text-xs bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-2 focus:outline-none focus:ring-1 focus:ring-teal-500 transition">
+                            </div>
+                        </div>
+
+                        <!-- 六力篩檢勾選 -->
+                        <div>
+                            <label class="block text-xxs font-bold text-slate-500 mb-1.5">六力異常判定結果 (請勾選異常項)</label>
+                            <div class="grid grid-cols-3 gap-1.5">
+                                <label class="flex items-center gap-1 bg-slate-50 p-2 rounded-lg border border-slate-200 cursor-pointer hover:bg-slate-100 transition text-[11px]">
+                                    <input type="checkbox" id="chk-case-cognitive" class="rounded text-teal-600 focus:ring-0">
+                                    <span>🧠 認知力</span>
+                                </label>
+                                <label class="flex items-center gap-1 bg-slate-50 p-2 rounded-lg border border-slate-200 cursor-pointer hover:bg-slate-100 transition text-[11px]">
+                                    <input type="checkbox" id="chk-case-mobility" class="rounded text-teal-600 focus:ring-0">
+                                    <span>🚶 行動力</span>
+                                </label>
+                                <label class="flex items-center gap-1 bg-slate-50 p-2 rounded-lg border border-slate-200 cursor-pointer hover:bg-slate-100 transition text-[11px]">
+                                    <input type="checkbox" id="chk-case-nutrition" class="rounded text-teal-600 focus:ring-0">
+                                    <span>🍏 營養力</span>
+                                </label>
+                                <label class="flex items-center gap-1 bg-slate-50 p-2 rounded-lg border border-slate-200 cursor-pointer hover:bg-slate-100 transition text-[11px]">
+                                    <input type="checkbox" id="chk-case-vision" class="rounded text-teal-600 focus:ring-0">
+                                    <span>👁️ 視力</span>
+                                </label>
+                                <label class="flex items-center gap-1 bg-slate-50 p-2 rounded-lg border border-slate-200 cursor-pointer hover:bg-slate-100 transition text-[11px]">
+                                    <input type="checkbox" id="chk-case-hearing" class="rounded text-teal-600 focus:ring-0">
+                                    <span>👂 聽力</span>
+                                </label>
+                                <label class="flex items-center gap-1 bg-slate-50 p-2 rounded-lg border border-slate-200 cursor-pointer hover:bg-slate-100 transition text-[11px]">
+                                    <input type="checkbox" id="chk-case-depression" class="rounded text-teal-600 focus:ring-0">
+                                    <span>😢 情緒力</span>
+                                </label>
+                            </div>
+                        </div>
+
+                        <div>
+                            <label class="block text-xxs font-bold text-slate-500 mb-1">備註/生活狀況說明 (選填)</label>
+                            <textarea id="case-notes" placeholder="如：與老伴同住、平常習慣去廟口等..." class="w-full text-xs bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-teal-500 transition h-12" style="resize:none;"></textarea>
+                        </div>
+
+                        <button type="submit" class="w-full bg-teal-600 hover:bg-teal-700 text-white font-bold py-2 px-4 rounded-xl text-xs transition duration-150 flex items-center justify-center gap-1.5 shadow-sm">
+                            <i class="fa-solid fa-check"></i>
+                            <span>登記並儲存此長輩</span>
+                        </button>
+                    </form>
+                </div>
+
+                <!-- 長輩列冊列表 -->
+                <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-100 flex flex-col flex-grow">
+                    <div class="flex items-center justify-between mb-3">
+                        <h3 class="font-bold text-slate-800 text-sm flex items-center gap-2">
+                            <i class="fa-solid fa-address-book text-teal-600"></i>
+                            <span>已登錄長輩名單 (儲存於本機)</span>
+                        </h3>
+                        <button onclick="clearAllCases()" class="text-[10px] text-red-500 hover:text-red-700 font-medium transition">
+                            <i class="fa-regular fa-trash-can"></i> 全部刪除
+                        </button>
+                    </div>
+
+                    <!-- 列冊列表 -->
+                    <div id="case-list-container" class="space-y-3 overflow-y-auto pr-1" style="max-height: 280px;">
+                        <!-- JS 動態渲染個案卡片 -->
+                    </div>
+
+                    <!-- 空狀態 -->
+                    <div id="case-empty-state" class="hidden flex flex-col items-center justify-center p-8 text-center text-slate-400">
+                        <i class="fa-solid fa-folder-open text-2xl mb-2 text-slate-300"></i>
+                        <p class="text-xs font-medium">目前尚無登記長輩</p>
+                        <p class="text-[10px] text-slate-400 mt-1">請於上方填表登記，以啟用自動追蹤轉介功能</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 頁籤二：資源過濾與查詢區 -->
+            <div id="tab-resources" class="tab-content flex flex-col gap-4">
+                
+                <!-- 篩選條件盒 -->
+                <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-100 flex flex-col gap-4">
+                    <!-- 搜尋 -->
+                    <div>
+                        <label class="block text-xxs font-bold text-slate-500 mb-1.5 flex items-center gap-1">
+                            <i class="fa-solid fa-magnifying-glass"></i> 關鍵字搜尋單位
+                        </label>
+                        <input type="text" id="search-input" oninput="handleSearch()" placeholder="搜尋單位、行政區、電話、服務關鍵字..." class="w-full text-xs bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 focus:outline-none focus:ring-1 focus:ring-teal-500 focus:bg-white transition">
+                    </div>
+
+                    <!-- 分區 -->
+                    <div>
+                        <div class="flex items-center justify-between mb-1.5">
+                            <label class="block text-xxs font-bold text-slate-500">屏東分區過濾</label>
+                            <button onclick="resetRegionFilter()" id="btn-reset-region" class="hidden text-[10px] text-red-500 hover:text-red-700 font-medium">清除</button>
+                        </div>
+                        <div class="grid grid-cols-3 gap-2">
+                            <button onclick="selectRegion('north')" id="btn-region-north" class="py-2 text-[11px] font-semibold rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 transition">屏北區</button>
+                            <button onclick="selectRegion('central')" id="btn-region-central" class="py-2 text-[11px] font-semibold rounded-xl border border-sky-200 bg-sky-50 text-sky-800 hover:bg-sky-100 transition">屏中區</button>
+                            <button onclick="selectRegion('south')" id="btn-region-south" class="py-2 text-[11px] font-semibold rounded-xl border border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100 transition">屏南區</button>
+                        </div>
+                    </div>
+
+                    <!-- 六力 -->
+                    <div>
+                        <div class="flex items-center justify-between mb-1.5">
+                            <label class="block text-xxs font-bold text-slate-500">依指標對應過濾 (六力篩檢結果)</label>
+                            <button onclick="resetCapacityFilter()" id="btn-reset-capacity" class="hidden text-[10px] text-red-500 hover:text-red-700 font-medium">清除</button>
+                        </div>
+                        <div class="grid grid-cols-2 gap-2">
+                            <button onclick="toggleCapacity('cognitive')" id="cap-cognitive" class="capacity-btn flex items-center gap-1.5 p-2 rounded-xl border border-slate-200 text-left hover:bg-slate-50 transition text-[11px] font-medium">
+                                <span class="w-4 h-4 rounded bg-pink-100 text-pink-600 flex items-center justify-center text-[9px] font-bold">🧠</span>
+                                <span>認知力</span>
+                            </button>
+                            <button onclick="toggleCapacity('mobility')" id="cap-mobility" class="capacity-btn flex items-center gap-1.5 p-2 rounded-xl border border-slate-200 text-left hover:bg-slate-50 transition text-[11px] font-medium">
+                                <span class="w-4 h-4 rounded bg-indigo-100 text-indigo-600 flex items-center justify-center text-[9px] font-bold">🚶</span>
+                                <span>行動力</span>
+                            </button>
+                            <button onclick="toggleCapacity('nutrition')" id="cap-nutrition" class="capacity-btn flex items-center gap-1.5 p-2 rounded-xl border border-slate-200 text-left hover:bg-slate-50 transition text-[11px] font-medium">
+                                <span class="w-4 h-4 rounded bg-amber-100 text-amber-600 flex items-center justify-center text-[9px] font-bold">🍏</span>
+                                <span>營養力</span>
+                            </button>
+                            <button onclick="toggleCapacity('vision')" id="cap-vision" class="capacity-btn flex items-center gap-1.5 p-2 rounded-xl border border-slate-200 text-left hover:bg-slate-50 transition text-[11px] font-medium">
+                                <span class="w-4 h-4 rounded bg-teal-100 text-teal-600 flex items-center justify-center text-[9px] font-bold">👁️</span>
+                                <span>視力</span>
+                            </button>
+                            <button onclick="toggleCapacity('hearing')" id="cap-hearing" class="capacity-btn flex items-center gap-1.5 p-2 rounded-xl border border-slate-200 text-left hover:bg-slate-50 transition text-[11px] font-medium">
+                                <span class="w-4 h-4 rounded bg-purple-100 text-purple-600 flex items-center justify-center text-[9px] font-bold">👂</span>
+                                <span>聽力</span>
+                            </button>
+                            <button onclick="toggleCapacity('depression')" id="cap-depression" class="capacity-btn flex items-center gap-1.5 p-2 rounded-xl border border-slate-200 text-left hover:bg-slate-50 transition text-[11px] font-medium">
+                                <span class="w-4 h-4 rounded bg-rose-100 text-rose-600 flex items-center justify-center text-[9px] font-bold">😢</span>
+                                <span>情緒力</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- 類別 -->
+                    <div>
+                        <label class="block text-xxs font-bold text-slate-500 mb-1.5">資源型態</label>
+                        <div class="grid grid-cols-2 gap-2">
+                            <button onclick="toggleType('medical')" id="type-medical" class="type-btn py-2 px-2.5 rounded-xl border border-slate-200 text-[11px] font-medium text-slate-600 hover:bg-slate-50 transition flex items-center justify-center gap-1">
+                                <i class="fa-solid fa-hospital text-emerald-500"></i> 醫療院所
+                            </button>
+                            <button onclick="toggleType('community')" id="type-community" class="type-btn py-2 px-2.5 rounded-xl border border-slate-200 text-[11px] font-medium text-slate-600 hover:bg-slate-50 transition flex items-center justify-center gap-1">
+                                <i class="fa-solid fa-house-chimney text-orange-400"></i> 非醫療/社區
+                            </button>
+                            <button onclick="toggleType('aid')" id="type-aid" class="type-btn py-2 px-2.5 rounded-xl border border-slate-200 text-[11px] font-medium text-slate-600 hover:bg-slate-50 transition flex items-center justify-center gap-1">
+                                <i class="fa-solid fa-wheelchair text-blue-500"></i> 輔具中心
+                            </button>
+                            <button onclick="toggleType('ltc')" id="type-ltc" class="type-btn py-2 px-2.5 rounded-xl border border-slate-200 text-[11px] font-medium text-slate-600 hover:bg-slate-50 transition flex items-center justify-center gap-1">
+                                <i class="fa-solid fa-hand-holding-heart text-purple-500"></i> 長照A單位/諮詢
+                            </button>
+                        </div>
+                    </div>
+
+                    <button onclick="clearAllFilters()" class="w-full py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl transition flex items-center justify-center gap-1">
+                        <i class="fa-solid fa-arrow-rotate-left"></i> 重設所有資源篩選
+                    </button>
+                </div>
+            </div>
+
+        </section>
+
+        <!-- 右側面板：真實 Google 地圖與篩選清單列表 -->
+        <section class="lg:col-span-7 flex flex-col gap-6">
+
+            <!-- Google Map 實體地圖嵌入卡片 -->
+            <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-100 flex flex-col">
+                <div class="flex items-center justify-between mb-3">
+                    <div class="flex items-center gap-2">
+                        <span class="w-7 h-7 rounded-lg bg-teal-50 text-teal-600 flex items-center justify-center"><i class="fa-solid fa-map-location-dot text-sm"></i></span>
+                        <div>
+                            <h2 class="font-bold text-slate-800 text-sm">屏東縣 ICOPE 在地實體定位地圖</h2>
+                            <p class="text-[10px] text-slate-400">使用 Google Maps 圖資，提供精確單位 GPS 位置，支援拖曳縮放</p>
+                        </div>
+                    </div>
+                    <!-- 地圖控制面板 -->
+                    <div class="flex items-center gap-1">
+                        <button onclick="resetMapFocus()" class="text-[10px] bg-slate-100 hover:bg-slate-200 font-semibold px-2.5 py-1.5 rounded-lg transition text-slate-600 flex items-center gap-1">
+                            <i class="fa-solid fa-crosshairs"></i> 全屏東視野
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 實體 Leaflet Map 容器 -->
+                <div id="map" class="shadow-inner border border-slate-200"></div>
+            </div>
+
+            <!-- 目前篩選出來的轉介資源列冊與推薦 -->
+            <div class="flex flex-col gap-4">
+                <div class="flex justify-between items-center px-1">
+                    <h3 class="font-bold text-slate-700 text-sm flex items-center gap-2">
+                        <i class="fa-solid fa-list-check text-slate-500"></i>
+                        <span>已過濾出 <strong id="filter-count" class="text-teal-600 text-sm">0</strong> 個屏東轉介資源 (列表顯示)</span>
+                    </h3>
+                </div>
+                
+                <!-- 資源列表 -->
+                <div id="resources-container" class="grid grid-cols-1 md:grid-cols-2 gap-4 max-h-[350px] overflow-y-auto pr-1">
+                    <!-- 卡片由JS動態生成 -->
+                </div>
+                <!-- 資源列表空狀態 -->
+                <div id="empty-state" class="hidden flex-col items-center justify-center p-10 bg-white rounded-2xl border border-dashed border-slate-200 text-center">
+                    <i class="fa-solid fa-folder-open text-slate-300 text-3xl mb-2"></i>
+                    <p class="text-slate-500 text-xs font-semibold">沒有符合該長輩居住分區或六力篩檢結果的單位</p>
+                    <p class="text-[10px] text-slate-400 mt-1">建議您切換左側篩選條件，或直接使用關鍵字搜尋</p>
+                </div>
+            </div>
+
+            <!-- 智慧雙軌轉介單產生器 -->
+            <div class="bg-gradient-to-br from-slate-900 to-slate-800 text-white p-5 rounded-2xl shadow-lg border border-slate-800">
+                <div class="flex items-center justify-between mb-4">
+                    <div class="flex items-center space-x-3">
+                        <div class="bg-emerald-500/20 p-2 rounded-xl text-emerald-400">
+                            <i class="fa-solid fa-wand-magic-sparkles text-lg"></i>
+                        </div>
+                        <div>
+                            <h3 class="font-bold text-sm md:text-base">ICOPE 專用：個案雙向轉介計畫書與溝通指南</h3>
+                            <p class="text-[10px] text-slate-300 mt-0.5">系統將根據列冊長輩狀態，自動套入在地的醫療診斷通道與社區輔具、運動社福處置計畫</p>
+                        </div>
+                    </div>
+                    <button onclick="copyReferralText()" id="btn-copy-plan" class="text-xs bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-1.5 px-3 rounded-lg flex items-center gap-1 transition">
+                        <i class="fa-regular fa-copy"></i> 複製轉介書
+                    </button>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-12 gap-4">
+                    <!-- 左半：生成條件確認 -->
+                    <div class="md:col-span-5 bg-white/5 p-3.5 rounded-xl border border-white/10 flex flex-col justify-between text-xs space-y-2">
+                        <div>
+                            <span class="text-slate-400 block font-bold">目前指定轉介長輩：</span>
+                            <span id="active-referral-name" class="text-emerald-400 font-bold text-sm">請於個案清單中點擊「啟動轉介對接」</span>
+                        </div>
+                        <div>
+                            <span class="text-slate-400 block font-bold">異常面向：</span>
+                            <span id="active-referral-caps" class="text-slate-200 font-mono">-</span>
+                        </div>
+                        <div>
+                            <span class="text-slate-400 block font-bold">常居分區：</span>
+                            <span id="active-referral-area" class="text-slate-200">-</span>
+                        </div>
+                        
+                        <div class="pt-2 border-t border-white/10">
+                            <button onclick="manualGeneratePlan()" class="w-full bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold py-2 px-3 rounded-lg transition duration-200 flex items-center justify-center gap-1.5 text-[11px]">
+                                <i class="fa-solid fa-gears"></i> 重新計算與產生計畫
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- 右半：產生的對應醫療/社區整合輔導內容 -->
+                    <div class="md:col-span-7 flex flex-col">
+                        <textarea id="referral-result" readonly class="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs font-mono text-emerald-300 leading-relaxed" style="height: 180px; resize: none;" placeholder="當您在個案列表點選「啟動轉介對接」或於左側設定完條件後，此處將自動產生一份完整的『醫療端門診診斷 + 社區端防跌輔具/營養非醫療介入』雙軌轉介指引，並附帶對話勸導技巧..."></textarea>
+                    </div>
+                </div>
+            </div>
+
+        </section>
+    </main>
+
+    <!-- 自定義 Toast 通知 -->
+    <div id="toast-container" class="fixed bottom-5 right-5 z-[2000] flex flex-col gap-2"></div>
+
+    <!-- 頁尾宣告 -->
+    <footer class="bg-white border-t border-slate-200 text-slate-500 text-center py-4 text-xs mt-6">
+        <div class="max-w-7xl mx-auto px-4 flex flex-col md:flex-row justify-between items-center gap-2">
+            <p>© 2026 屏東縣 ICOPE 長者健康整合式評估輔助系統. 專供第一線評估人員雙向轉介使用.</p>
+            <p class="flex items-center gap-3">
+                <span class="hover:text-slate-800"><i class="fa-solid fa-phone"></i> 長照專線 1966</span>
+                <span class="hover:text-slate-800"><i class="fa-solid fa-heart-pulse"></i> 安心專線 1925</span>
+            </p>
+        </div>
+    </footer>
+
+    <script>
+        // 1. 屏東縣 ICOPE 轉介資源資料庫 (包含精確 GPS 經緯度座標)
+        const resourcesData = [
+            {
+                id: "p-vgh",
+                name: "屏東榮民總醫院 (記憶門診/高齡醫學)",
+                region: "north",
+                type: "medical",
+                lat: 22.6631,
+                lng: 120.4795,
+                phone: "08-755-7885",
+                address: "屏東縣屏東市榮總東路1號",
+                capabilities: ["cognitive", "mobility", "hearing"],
+                services: "提供失智記憶特診、高齡醫學、復健科等專科診斷。失智疑似個案可透過『愛智憶』專案由評估員雙向綠色通道掛號。",
+                keywords: "榮總, 記憶門診, 高齡醫學, 復健, 聽力"
+            },
+            {
+                id: "p-christian",
+                name: "屏東基督教醫院 (失智共照中心)",
+                region: "north",
+                type: "medical",
+                lat: 22.6853,
+                lng: 120.4981,
+                phone: "08-736-8686",
+                ext: "1025",
+                address: "屏東縣屏東市大豐路310號",
+                capabilities: ["cognitive", "mobility", "hearing", "nutrition"],
+                services: "設有失智共同照護中心與老年整合醫學。支援聽力純音檢測、復健科及一對一營養諮詢門診。",
+                keywords: "屏基, 失智共照, 復健, 聽力檢查, 骨科"
+            },
+            {
+                id: "p-hospital",
+                name: "衛生福利部屏東醫院 (神經內/復健科)",
+                region: "north",
+                type: "medical",
+                lat: 22.6713,
+                lng: 120.4925,
+                phone: "08-736-3011",
+                address: "屏東縣屏東市自由路270號",
+                capabilities: ["cognitive", "mobility", "hearing", "depression"],
+                services: "高齡醫學大樓提供失智、精神身心科、耳鼻喉科（標準聽力檢測）及復健治療服務。",
+                keywords: "部屏, 屏東醫院, 精神科, 復健, 身心科"
+            },
+            {
+                id: "p-baojian",
+                name: "寶建醫院 (神經內科/精神科)",
+                region: "north",
+                type: "medical",
+                lat: 22.6821,
+                lng: 120.4878,
+                phone: "08-766-5995",
+                address: "屏東縣屏東市中山路123號",
+                capabilities: ["cognitive", "mobility", "vision"],
+                services: "專長神經內科診斷、失智篩檢、眼科視物模糊診斷與物理復健治療。",
+                keywords: "寶建, 神內, 眼科"
+            },
+            {
+                id: "donggang-antai",
+                name: "東港安泰醫院 (失智共照中心)",
+                region: "south",
+                type: "medical",
+                lat: 22.4691,
+                lng: 120.4539,
+                phone: "08-832-9966",
+                ext: "13007",
+                address: "屏東縣東港鎮中正路一段210號",
+                capabilities: ["cognitive", "hearing", "nutrition"],
+                services: "屏南與屏中精華區的核心失智共照中心，配備標準聽力檢測室，提供高齡一對一客製化營養門診諮詢。",
+                keywords: "安泰, 失智, 營養諮詢, 聽力檢測"
+            },
+            {
+                id: "fooyin",
+                name: "輔英科技大學附設醫院",
+                region: "south",
+                type: "medical",
+                lat: 22.4674,
+                lng: 120.4491,
+                phone: "08-832-3146",
+                address: "屏東縣東港鎮中山路5號",
+                capabilities: ["cognitive", "vision"],
+                services: "提供神經內科、精密眼科檢查（白內障、青光眼篩檢與手術治療）。",
+                keywords: "輔英, 眼科, 神內"
+            },
+            {
+                id: "hengchun-christian",
+                name: "恆春基督教醫院 (失智共照/神經內科)",
+                region: "south",
+                type: "medical",
+                lat: 22.0102,
+                lng: 120.7441,
+                phone: "08-889-2293",
+                address: "屏東縣恆春鎮恆公路96號",
+                capabilities: ["cognitive", "mobility", "depression"],
+                services: "國境之南的核心醫療站。具備失智共同照護中心、復健與精神科（情緒力）雙向轉介資源。",
+                keywords: "恆基, 恆春, 失智, 復健"
+            },
+            {
+                id: "hengchun-travel",
+                name: "恆春旅遊醫院 (復健科)",
+                region: "south",
+                type: "medical",
+                lat: 22.0076,
+                lng: 120.7423,
+                phone: "08-889-2704",
+                address: "屏東縣恆春鎮恆公路50號",
+                capabilities: ["mobility"],
+                services: "專注於恆春半島長輩的物理與職能復健治療，對應行動力與跌倒風險長輩。",
+                keywords: "部恆, 復健, 旅遊醫院"
+            },
+            {
+                id: "chialeh",
+                name: "迦樂醫療財團法人迦樂醫院 (身心科)",
+                region: "central",
+                type: "medical",
+                lat: 22.4593,
+                lng: 120.5975,
+                phone: "08-786-1661",
+                address: "屏東縣新埤鄉萬隆村新興路15號",
+                capabilities: ["cognitive", "depression"],
+                services: "專科精神與失智照護醫院，專門收治情緒力異常、重度高齡憂鬱及失智症行為精神症狀者。",
+                keywords: "迦樂, 憂鬱, 精神科, 身心科"
+            },
+            {
+                id: "pingtung-lohas",
+                name: "屏東縣政府多層級樂活照顧服務園區",
+                region: "north",
+                type: "community",
+                lat: 22.6782,
+                lng: 120.4764,
+                phone: "08-765-5388",
+                address: "屏東縣屏東市建華三街46號",
+                capabilities: ["cognitive"],
+                services: "全國首座失智照護示範園區，提供失智長輩非藥物認知訓練、互助小家與豐富社會化課程。",
+                keywords: "多層級, 樂活園區, 失智社區"
+            },
+            {
+                id: "nutrition-center",
+                name: "屏東縣社區營養推廣中心 (衛生局)",
+                region: "north",
+                type: "community",
+                lat: 22.6710,
+                lng: 120.4930,
+                phone: "08-737-2721",
+                address: "屏東縣屏東市自由路272號",
+                capabilities: ["nutrition"],
+                services: "提供免費的長輩一對一營養評估、肌少症營養指南、高齡吞嚥障礙諮詢與社區講座。",
+                keywords: "營養推廣, 吞嚥, 肌少症, 衛生局"
+            },
+            {
+                id: "aid-north",
+                name: "屏北區輔具資源中心 (畢嘉士基金會)",
+                region: "north",
+                type: "aid",
+                lat: 22.6755,
+                lng: 120.5015,
+                phone: "08-736-5455",
+                address: "屏東縣屏東市建豐路180巷35號2樓",
+                capabilities: ["mobility", "vision", "hearing"],
+                services: "屏北區最專業輔具評估點，提供輪椅、拐杖、浴室安全改善、視力擴視鏡與聽力輔具評估補助。",
+                keywords: "屏北輔具, 畢嘉士, 助聽器, 輪椅, 防跌"
+            },
+            {
+                id: "aid-central",
+                name: "屏中區輔具資源中心 (弘道老人基金會)",
+                region: "central",
+                type: "aid",
+                lat: 22.5485,
+                lng: 120.5401,
+                phone: "08-789-9599",
+                address: "屏東縣潮州鎮光春路292號",
+                capabilities: ["mobility", "vision", "hearing"],
+                services: "服務中區長輩之輔具諮詢、租借、回收、及現場聽力篩檢初評、住家安全無障礙工程改善規劃。",
+                keywords: "屏中輔具, 弘道, 防跌, 拐杖"
+            },
+            {
+                id: "aid-south",
+                name: "屏南區輔具工作站 (風輔具)",
+                region: "south",
+                type: "aid",
+                lat: 22.0028,
+                lng: 120.7432,
+                phone: "08-888-3741",
+                address: "屏東縣恆春鎮天文路1號",
+                capabilities: ["mobility", "vision", "hearing"],
+                services: "服務恆春、滿州、牡丹等偏遠地區，提供移動式輔具檢測、生活安全評估與耗材申請輔導。",
+                keywords: "屏南輔具, 風輔具, 恆春輔具"
+            },
+            {
+                id: "psy-north",
+                name: "屏東縣社區心理衛生中心 (屏東市)",
+                region: "north",
+                type: "community",
+                lat: 22.6710,
+                lng: 120.4930,
+                phone: "08-737-0123",
+                address: "屏東縣屏東市自由路272號",
+                capabilities: ["depression"],
+                services: "提供免費一對一專業心理諮商與諮詢，派有關懷訪視員協助家訪關懷心情低落之高齡者。",
+                keywords: "心衛中心, 心理諮商, 憂鬱, 自殺防治"
+            },
+            {
+                id: "psy-central",
+                name: "屏東縣社區心理衛生中心 (潮州)",
+                region: "central",
+                type: "community",
+                lat: 22.5489,
+                lng: 120.5422,
+                phone: "08-789-1311",
+                address: "屏東縣潮州鎮志成路160號",
+                capabilities: ["depression"],
+                services: "中區高齡情緒關懷重鎮，提供情緒傾聽、家屬悲傷支持與心理健康推廣。",
+                keywords: "心衛中心, 潮州諮商, 情緒"
+            },
+            {
+                id: "psy-south",
+                name: "屏東縣社區心理衛生中心 (恆春)",
+                region: "south",
+                type: "community",
+                lat: 22.0062,
+                lng: 120.7411,
+                phone: "08-888-2911",
+                address: "屏東縣恆春鎮文化路2號",
+                capabilities: ["depression"],
+                services: "屏南心衛推廣前哨站，對口恆春半島長者，排除城鄉心靈照護落差。",
+                keywords: "心衛中心, 恆春諮商, 情緒"
+            },
+            {
+                id: "ltc-office",
+                name: "屏東縣政府長期照護處 (1966長照專線)",
+                region: "north",
+                type: "ltc",
+                lat: 22.6751,
+                lng: 120.4842,
+                phone: "1966",
+                address: "屏東縣屏東市自由路527號",
+                capabilities: ["cognitive", "mobility", "nutrition", "vision", "hearing", "depression"],
+                services: "長照2.0單一入口。專線可評估長輩失能等級，進而導入居服、喘息、無障礙改善等一條龍服務。",
+                keywords: "長照, 1966, 喘息, 居家服務"
+            },
+            {
+                id: "a-pingtung",
+                name: "屏東市分區 A 辦公室 (長照個管)",
+                region: "north",
+                type: "ltc",
+                lat: 22.6725,
+                lng: 120.4885,
+                phone: "08-736-1405",
+                address: "屏東縣屏東市公所內",
+                capabilities: ["cognitive", "mobility", "nutrition"],
+                services: "主要服務屏東市、長治鄉、麟洛鄉之失能長者。指派個管師到府量身規劃長照與非醫療資源整合。",
+                keywords: "個管, A單位, 屏東市"
+            },
+            {
+                id: "a-chaozhou",
+                name: "內埔/潮州分區 A 辦公室 (長照個管)",
+                region: "central",
+                type: "ltc",
+                lat: 22.5511,
+                lng: 120.5365,
+                phone: "08-778-5235",
+                address: "屏東縣內埔鄉公所/潮州鎮公所",
+                capabilities: ["cognitive", "mobility", "nutrition"],
+                services: "主要服務內埔、潮州、萬巒、竹田分區之失能長輩。積極連結各醫事C據點與銀髮健身俱樂部。",
+                keywords: "個管, A單位, 內埔, 潮州"
+            },
+            {
+                id: "a-wandan",
+                name: "萬丹分區 A 辦公室",
+                region: "central",
+                type: "ltc",
+                lat: 22.5891,
+                lng: 120.4845,
+                phone: "08-785-0199",
+                address: "屏東縣萬丹鄉公所內",
+                capabilities: ["cognitive", "mobility", "nutrition"],
+                services: "專職萬丹區域長輩個案照顧計畫之擬定，強化與在地 C 據點和社會網絡的緊密配合。",
+                keywords: "個管, A單位, 萬丹"
+            },
+            {
+                id: "a-yanpu",
+                name: "鹽埔分區 A 辦公室",
+                region: "north",
+                type: "ltc",
+                lat: 22.7533,
+                lng: 120.5739,
+                phone: "08-793-9117",
+                address: "屏東縣鹽埔鄉公所內",
+                capabilities: ["cognitive", "mobility", "nutrition"],
+                services: "專職鹽埔、高樹、九如、里港區域長輩長照個管與社會福利輸送。",
+                keywords: "個管, A單位, 鹽埔"
+            },
+            {
+                id: "a-sandimen",
+                name: "三地門原鄉分區 A 辦公室",
+                region: "north",
+                type: "ltc",
+                lat: 22.7153,
+                lng: 120.6439,
+                phone: "08-799-3789",
+                address: "屏東縣三地門鄉公所內",
+                capabilities: ["cognitive", "mobility", "nutrition"],
+                services: "深耕原鄉（三地門、瑪家、泰武、來義等），重視部落在地養老與文化共食資源對接。",
+                keywords: "個管, A單位, 原鄉, 三地門"
+            }
+        ];
+
+        // 2. 狀態管理
+        let map;
+        let markersGroup;
+        
+        let filters = {
+            region: null,       // 'north', 'central', 'south'
+            capacity: null,     // 'cognitive', 'mobility', 'nutrition', 'vision', 'hearing', 'depression'
+            type: null,         // 'medical', 'community', 'aid', 'ltc'
+            searchQuery: ''     // 搜尋字串
+        };
+
+        // 目前被選擇用於「轉介產生器」的個案資料
+        let activeReferralCase = null;
+
+        // 預設登入假個案（利於首次展示）
+        const defaultCases = [
+            {
+                id: "c-1",
+                name: "李阿公",
+                area: "central",
+                phone: "0911-334455",
+                date: "2026-06-01",
+                abnormalities: ["cognitive", "mobility"],
+                notes: "平常住潮州，走步不穩，常忘記鑰匙放在哪裡，家屬希望能儘快做檢查。"
+            },
+            {
+                id: "c-2",
+                name: "王奶奶",
+                area: "south",
+                phone: "0922-445566",
+                date: "2026-06-02",
+                abnormalities: ["nutrition", "hearing"],
+                notes: "恆春人，聽不太到別人講話都要很大聲，最近半年體重減輕了4公斤，有些衰弱。"
+            }
+        ];
+
+        // 從 LocalStorage 載入個案，若無則載入預設
+        let caseList = JSON.parse(localStorage.getItem('icope_cases')) || defaultCases;
+
+        // 3. 系統初始化
+        window.onload = function() {
+            initMap();
+            renderCaseList();
+            renderResources();
+            updateFilterTags();
+            updateSystemStats();
+            
+            // 預設啟動第一個假個案的轉介對接
+            if (caseList.length > 0) {
+                activateReferral(caseList[0].id);
+            }
+            
+            showToast("🚀 系統與 Google Maps 圖資載入成功！");
+        };
+
+        // 4. 初始化 Google Map 圖資
+        function initMap() {
+            // 屏東縣中心經緯度點 (潮州附近)
+            const pingtungCenter = [22.5511, 120.5365];
+            
+            // 建立 Leaflet 地圖，並聚焦屏東
+            map = L.map('map').setView(pingtungCenter, 10);
+
+            // 核心亮點：直接串接 Google 官方 Roadmap 地圖瓦片 (Tiles)
+            L.tileLayer('https://mt1.google.com/vt/lyrs=m&hl=zh-TW&x={x}&y={y}&z={z}', {
+                maxZoom: 19,
+                attribution: 'Map data &copy; <a href="https://maps.google.com">Google Maps</a>'
+            }).addTo(map);
+
+            markersGroup = L.layerGroup().addTo(map);
+        }
+
+        // 重新聚焦地圖
+        function resetMapFocus() {
+            if (map) {
+                map.setView([22.5511, 120.5365], 10);
+                showToast("🔍 已將地圖視野還原至全屏東縣。");
+            }
+        }
+
+        // 5. 頁籤切換邏輯
+        function switchTab(tabId) {
+            document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
+            document.getElementById(tabId).classList.add('active');
+
+            // 按鈕外觀
+            const btnCases = document.getElementById('btn-tab-cases');
+            const btnResources = document.getElementById('btn-tab-resources');
+
+            if (tabId === 'tab-cases') {
+                btnCases.className = "flex-1 py-3 px-4 rounded-xl font-bold text-xs md:text-sm text-center flex items-center justify-center gap-2 transition bg-teal-600 text-white shadow-sm";
+                btnResources.className = "flex-1 py-3 px-4 rounded-xl font-bold text-xs md:text-sm text-center flex items-center justify-center gap-2 transition text-slate-600 hover:bg-slate-50";
+            } else {
+                btnResources.className = "flex-1 py-3 px-4 rounded-xl font-bold text-xs md:text-sm text-center flex items-center justify-center gap-2 transition bg-teal-600 text-white shadow-sm";
+                btnCases.className = "flex-1 py-3 px-4 rounded-xl font-bold text-xs md:text-sm text-center flex items-center justify-center gap-2 transition text-slate-600 hover:bg-slate-50";
+            }
+
+            // ⚠️ Leaflet 核心細節：隱藏後重現需要 invalidateSize() 否則地圖會破圖
+            if (map) {
+                setTimeout(() => {
+                    map.invalidateSize();
+                }, 100);
+            }
+        }
+
+        // 6. 個案管理系統 (CRUD)
+        function renderCaseList() {
+            const container = document.getElementById('case-list-container');
+            const emptyState = document.getElementById('case-empty-state');
+            container.innerHTML = '';
+
+            if (caseList.length === 0) {
+                emptyState.classList.remove('hidden');
+                return;
+            } else {
+                emptyState.classList.add('hidden');
+            }
+
+            caseList.forEach(c => {
+                const card = document.createElement('div');
+                // 若當前正在進行轉介此個案，卡片呈現綠色邊框外觀
+                const isActive = activeReferralCase && activeReferralCase.id === c.id;
+                card.className = `p-4 rounded-xl border transition ${isActive ? 'border-teal-500 bg-teal-50/70 shadow-sm' : 'border-slate-100 bg-slate-50 hover:bg-slate-100'}`;
+
+                // 六力標籤
+                const badges = c.abnormalities.map(cap => {
+                    return `<span class="inline-block bg-white text-slate-700 text-[10px] px-1.5 py-0.5 rounded border border-slate-200">${getCapacityIcon(cap)} ${getCapacityName(cap)}</span>`;
+                }).join(' ');
+
+                card.innerHTML = `
+                    <div class="flex items-start justify-between gap-2">
+                        <div>
+                            <div class="flex items-center gap-1.5">
+                                <strong class="text-xs md:text-sm text-slate-900">${c.name}</strong>
+                                <span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-200 text-slate-700">屏${getRegionShortName(c.area)}</span>
+                                ${isActive ? '<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-600 text-white animate-pulse">轉介中</span>' : ''}
+                            </div>
+                            <div class="text-[10px] text-slate-500 mt-1">
+                                <span>評估日期：${c.date}</span> | <span>電話：${c.phone || '無'}</span>
+                            </div>
+                            <div class="flex flex-wrap gap-1 mt-2">
+                                ${badges}
+                            </div>
+                            ${c.notes ? `<p class="text-[10px] text-slate-400 mt-2 bg-white/60 p-1.5 rounded italic">說明：${c.notes}</p>` : ''}
+                        </div>
+                        
+                        <!-- 操作按鈕 -->
+                        <div class="flex flex-col gap-1.5 items-end">
+                            <button onclick="activateReferral('${c.id}')" class="text-[11px] bg-teal-600 hover:bg-teal-700 text-white font-bold px-2.5 py-1.5 rounded-lg transition shadow-sm flex items-center gap-1">
+                                <i class="fa-solid fa-wand-magic-sparkles"></i>
+                                <span>啟動轉介對接</span>
+                            </button>
+                            <button onclick="deleteCase('${c.id}')" class="text-[10px] text-red-500 hover:text-red-700 hover:underline transition mt-1">
+                                <i class="fa-solid fa-trash-can"></i> 刪除
+                            </button>
+                        </div>
+                    </div>
+                `;
+                container.appendChild(card);
+            });
+        }
+
+        // 新增個案
+        function handleAddCase(e) {
+            e.preventDefault();
+            const name = document.getElementById('case-name').value.trim();
+            const area = document.getElementById('case-area').value;
+            const phone = document.getElementById('case-phone').value.trim();
+            const date = document.getElementById('case-date').value;
+            const notes = document.getElementById('case-notes').value.trim();
+
+            const abnormalities = [];
+            if (document.getElementById('chk-case-cognitive').checked) abnormalities.push('cognitive');
+            if (document.getElementById('chk-case-mobility').checked) abnormalities.push('mobility');
+            if (document.getElementById('chk-case-nutrition').checked) abnormalities.push('nutrition');
+            if (document.getElementById('chk-case-vision').checked) abnormalities.push('vision');
+            if (document.getElementById('chk-case-hearing').checked) abnormalities.push('hearing');
+            if (document.getElementById('chk-case-depression').checked) abnormalities.push('depression');
+
+            if (abnormalities.length === 0) {
+                showToast("⚠️ 請至少勾選一項六力異常項目！");
+                return;
+            }
+
+            const newCase = {
+                id: "c-" + Date.now(),
+                name,
+                area,
+                phone,
+                date,
+                abnormalities,
+                notes
+            };
+
+            caseList.unshift(newCase);
+            saveCasesToStorage();
+            renderCaseList();
+            updateSystemStats();
+            document.getElementById('case-form').reset();
+            
+            // 自動啟動剛新增個案的轉介
+            activateReferral(newCase.id);
+            showToast(`✅ 長輩「${name}」已成功登錄列冊！已為您自動載入對照資源。`);
+        }
+
+        // 刪除個案
+        function deleteCase(id) {
+            caseList = caseList.filter(c => c.id !== id);
+            saveCasesToStorage();
+            renderCaseList();
+            updateSystemStats();
+            
+            if (activeReferralCase && activeReferralCase.id === id) {
+                activeReferralCase = null;
+                resetActiveReferralUI();
+            }
+            
+            showToast("🗑️ 個案已從系統中移除。");
+        }
+
+        // 清除所有個案
+        function clearAllCases() {
+            caseList = [];
+            saveCasesToStorage();
+            renderCaseList();
+            updateSystemStats();
+            activeReferralCase = null;
+            resetActiveReferralUI();
+            showToast("🗑️ 已清空本系統所有個案列表。");
+        }
+
+        function saveCasesToStorage() {
+            localStorage.setItem('icope_cases', JSON.stringify(caseList));
+        }
+
+        // 7. 系統上方統計數字更新
+        function updateSystemStats() {
+            document.getElementById('stat-total-cases').innerText = caseList.length;
+            
+            // 計算目前六力異常的總數
+            let abnormalCount = 0;
+            caseList.forEach(c => {
+                abnormalCount += c.abnormalities.length;
+            });
+            document.getElementById('stat-abnormal-cases').innerText = abnormalCount;
+        }
+
+        // 8. 啟動個案轉介：此功能會將地圖、篩選條件、資源清單與計畫產生器完全同步！
+        function activateReferral(caseId) {
+            const targetCase = caseList.find(c => c.id === caseId);
+            if (!targetCase) return;
+
+            activeReferralCase = targetCase;
+
+            // 1. 同步篩選狀態
+            filters.region = targetCase.area;
+            // 預設將地圖跟列表篩選至該個案的第一個異常項目，以便瀏覽
+            filters.capacity = targetCase.abnormalities[0] || null;
+            filters.type = null;
+            filters.searchQuery = '';
+            document.getElementById('search-input').value = '';
+
+            // 2. 更新篩選器按鈕 UI
+            updateRegionBtnUI(filters.region);
+            updateCapacityBtnUI();
+            updateTypeBtnUI();
+
+            // 3. 渲染符合條件的資源與地圖
+            renderResources();
+            updateFilterTags();
+
+            // 4. 重繪列表外觀，讓列冊卡片有綠色 active 外觀
+            renderCaseList();
+
+            // 5. 更新轉介計畫書控制面版文字
+            document.getElementById('active-referral-name').innerText = `${targetCase.name} 核心轉介`;
+            document.getElementById('active-referral-caps').innerText = targetCase.abnormalities.map(getCapacityName).join('、');
+            document.getElementById('active-referral-area').innerText = `屏${getRegionShortName(targetCase.area)}地區 (與本區資源進行深度雙軌媒合)`;
+
+            // 6. 點選啟動時，若有相關資源，地圖自動聚焦在第一個篩選結果上
+            focusMapOnFirstResource(targetCase.area);
+
+            // 7. 自動產出完整的雙軌計畫書！
+            generateReferralPlan();
+
+            showToast(`🎯 已啟動對「${targetCase.name}」的精準轉介！篩選已自動鎖定【屏${getRegionShortName(targetCase.area)}】之對口資源。`);
+        }
+
+        function resetActiveReferralUI() {
+            document.getElementById('active-referral-name').innerText = "請於個案清單中點擊「啟動轉介對接」";
+            document.getElementById('active-referral-caps').innerText = "-";
+            document.getElementById('active-referral-area').innerText = "-";
+            document.getElementById('referral-result').value = "";
+        }
+
+        // 使地圖聚焦在篩選出的第一個單位上
+        function focusMapOnFirstResource(area) {
+            const matched = resourcesData.filter(item => item.region === area);
+            if (matched.length > 0 && map) {
+                map.setView([matched[0].lat, matched[0].lng], 11);
+            }
+        }
+
+        // 9. 地圖與列表連動過濾
+        function renderResources() {
+            const container = document.getElementById('resources-container');
+            const emptyState = document.getElementById('empty-state');
+            container.innerHTML = '';
+
+            // 如果有地圖模組，先清除舊標籤
+            if (markersGroup) {
+                markersGroup.clearLayers();
+            }
+
+            // 執行篩選過濾
+            const filteredData = resourcesData.filter(item => {
+                if (filters.region && item.region !== filters.region) return false;
+                if (filters.capacity && !item.capabilities.includes(filters.capacity)) return false;
+                if (filters.type && item.type !== filters.type) return false;
+                if (filters.searchQuery) {
+                    const matchName = item.name.toLowerCase().includes(filters.searchQuery);
+                    const matchAddress = item.address.toLowerCase().includes(filters.searchQuery);
+                    const matchServices = item.services.toLowerCase().includes(filters.searchQuery);
+                    const matchKeywords = item.keywords.toLowerCase().includes(filters.searchQuery);
+                    const matchPhone = item.phone.includes(filters.searchQuery);
+                    if (!matchName && !matchAddress && !matchServices && !matchKeywords && !matchPhone) return false;
+                }
+                return true;
+            });
+
+            document.getElementById('filter-count').innerText = filteredData.length;
+
+            if (filteredData.length === 0) {
+                emptyState.classList.remove('hidden');
+                container.classList.add('hidden');
+                return;
+            } else {
+                emptyState.classList.add('hidden');
+                container.classList.remove('hidden');
+            }
+
+            // 渲染地圖地標 (Markers) 與卡片列表
+            filteredData.forEach(item => {
+                
+                // 1. 建立地圖 Marker 點位
+                if (map && markersGroup) {
+                    // 根據類別給予不同顏色或大頭針
+                    const markerColor = item.type === 'medical' ? '#10b981' : item.type === 'community' ? '#f97316' : item.type === 'aid' ? '#3b82f6' : '#a855f7';
+                    const customMarkerIcon = L.divIcon({
+                        html: `<div style="background-color: ${markerColor}; width: 14px; height: 14px; border-radius: 50%; border: 2px solid white; box-shadow: 0 0 5px rgba(0,0,0,0.4);"></div>`,
+                        className: 'custom-pin-icon',
+                        iconSize: [14, 14]
+                    });
+
+                    const popupHTML = `
+                        <div style="width: 200px;">
+                            <span style="font-size: 9px; font-weight: bold; padding: 2px 5px; border-radius: 4px; color: white; background-color: ${markerColor};">${getTypeName(item.type)}</span>
+                            <h4 style="margin: 5px 0; font-size: 13px; font-weight: bold; color: #1e293b;">${item.name}</h4>
+                            <p style="margin: 3px 0; font-size: 11px; color: #64748b;"><i class="fa-solid fa-phone"></i> ${item.phone}</p>
+                            <p style="margin: 3px 0; font-size: 10px; color: #94a3b8; line-height: 1.3;">${item.address}</p>
+                            <div style="margin-top: 5px; border-top: 1px solid #f1f5f9; padding-top: 5px; display: flex; gap: 5px;">
+                                <a href="tel:${item.phone}" style="font-size: 10px; text-decoration: none; color: #0d9488; font-weight: bold;">撥打</a>
+                                <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(item.name + ' ' + item.address)}" target="_blank" style="font-size: 10px; text-decoration: none; color: #3b82f6; font-weight: bold;">導航</a>
+                            </div>
+                        </div>
+                    `;
+
+                    L.marker([item.lat, item.lng], { icon: customMarkerIcon })
+                     .addTo(markersGroup)
+                     .bindPopup(popupHTML);
+                }
+
+                // 2. 建立卡片元件並渲染到下方列表
+                const card = document.createElement('div');
+                card.className = "bg-white p-4 rounded-xl shadow-sm border border-slate-100 hover:shadow-md transition duration-150 flex flex-col justify-between";
+                
+                let capsBadges = item.capabilities.map(cap => {
+                    let style = "";
+                    let label = getCapacityName(cap);
+                    let icon = getCapacityIcon(cap);
+                    switch(cap) {
+                        case "cognitive": style = "bg-pink-50 text-pink-700 border-pink-100"; break;
+                        case "mobility": style = "bg-indigo-50 text-indigo-700 border-indigo-100"; break;
+                        case "nutrition": style = "bg-amber-50 text-amber-700 border-amber-100"; break;
+                        case "vision": style = "bg-teal-50 text-teal-700 border-teal-100"; break;
+                        case "hearing": style = "bg-purple-50 text-purple-700 border-purple-100"; break;
+                        case "depression": style = "bg-rose-50 text-rose-700 border-rose-100"; break;
+                    }
+                    return `<span class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-medium border ${style}">${icon} ${label}</span>`;
+                }).join(' ');
+
+                let typeLabel = getTypeName(item.type);
+                let typeStyle = item.type === 'medical' ? 'bg-emerald-50 text-emerald-800' : item.type === 'community' ? 'bg-orange-50 text-orange-800' : item.type === 'aid' ? 'bg-blue-50 text-blue-800' : 'bg-purple-50 text-purple-800';
+
+                card.innerHTML = `
+                    <div>
+                        <div class="flex items-start justify-between gap-1 mb-1.5">
+                            <span class="px-2 py-0.5 rounded text-[9px] font-bold tracking-wider ${typeStyle}">${typeLabel} | 屏${getRegionShortName(item.region)}</span>
+                            <button onclick="zoomToMarker(${item.lat}, ${item.lng}, '${item.name}')" class="text-[10px] text-teal-600 hover:underline flex items-center gap-0.5">
+                                <i class="fa-solid fa-location-crosshairs"></i> 定位
+                            </button>
+                        </div>
+                        <h4 class="font-bold text-xs md:text-sm text-slate-900 mb-1 hover:text-teal-600 transition duration-150">${item.name}</h4>
+                        <div class="flex flex-wrap gap-1 mb-2">${capsBadges}</div>
+                        <p class="text-[11px] text-slate-500 leading-relaxed mb-3 bg-slate-50 p-2 rounded">${item.services}</p>
+                    </div>
+
+                    <div class="pt-2 border-t border-slate-100 flex flex-col gap-1.5">
+                        <div class="flex items-center text-[10px] text-slate-600 gap-1.5">
+                            <i class="fa-solid fa-phone text-slate-400"></i>
+                            <span class="font-mono">${item.phone}${item.ext ? ' 轉 ' + item.ext : ''}</span>
+                        </div>
+                        <div class="flex items-center text-[10px] text-slate-600 gap-1.5 mb-1">
+                            <i class="fa-solid fa-house text-slate-400"></i>
+                            <span class="truncate" title="${item.address}">${item.address}</span>
+                        </div>
+                        
+                        <div class="grid grid-cols-2 gap-1.5 text-[11px]">
+                            <button onclick="copyToClipboard('${item.address}', '已複製地址！可點地圖直接搜尋')" class="bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold py-1 rounded-lg text-center flex items-center justify-center gap-1 transition">
+                                <i class="fa-regular fa-copy"></i> 複製地址
+                            </button>
+                            <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(item.name + ' ' + item.address)}" target="_blank" class="bg-teal-50 hover:bg-teal-100 text-teal-800 font-semibold py-1 rounded-lg text-center flex items-center justify-center gap-1 transition">
+                                <i class="fa-solid fa-route"></i> Google 導航
+                            </a>
+                        </div>
+                    </div>
+                `;
+                container.appendChild(card);
+            });
+        }
+
+        // 在地圖上精準聚焦該 Marker
+        function zoomToMarker(lat, lng, name) {
+            if (map) {
+                map.setView([lat, lng], 15);
+                // 尋找對應的 popup 並開啟
+                markersGroup.eachLayer(layer => {
+                    if (layer.getLatLng().lat === lat && layer.getLatLng().lng === lng) {
+                        layer.openPopup();
+                    }
+                });
+                showToast(`📍 地圖已為您定位至：${name}`);
+            }
+        }
+
+        // 10. 傳統手動篩選控制
+        function selectRegion(regionId) {
+            if (filters.region === regionId) {
+                filters.region = null;
+                document.getElementById('btn-reset-region').classList.add('hidden');
+                updateRegionBtnUI(null);
+            } else {
+                filters.region = regionId;
+                document.getElementById('btn-reset-region').classList.remove('hidden');
+                updateRegionBtnUI(regionId);
+                showToast(`已鎖定屏東【${getRegionName(regionId)}】之轉介資源！`);
+            }
+            renderResources();
+            updateFilterTags();
+        }
+
+        function resetRegionFilter() {
+            filters.region = null;
+            document.getElementById('btn-reset-region').classList.add('hidden');
+            updateRegionBtnUI(null);
+            renderResources();
+            updateFilterTags();
+            showToast("已清除分區篩選。");
+        }
+
+        function updateRegionBtnUI(activeRegion) {
+            const btnIds = ['north', 'central', 'south'];
+            btnIds.forEach(id => {
+                const btn = document.getElementById(`btn-region-${id}`);
+                if (id === activeRegion) {
+                    btn.className = `py-2 text-[11px] font-semibold rounded-xl border-2 shadow-sm transition bg-teal-600 text-white border-teal-600`;
+                } else {
+                    let colorClass = id === 'north' ? 'emerald' : id === 'central' ? 'sky' : 'amber';
+                    btn.className = `py-2 text-[11px] font-semibold rounded-xl border border-${colorClass}-200 bg-${colorClass}-50 text-${colorClass}-800 hover:bg-${colorClass}-100 transition`;
+                }
+            });
+        }
+
+        function toggleCapacity(capacityId) {
+            if (filters.capacity === capacityId) {
+                filters.capacity = null;
+                document.getElementById('btn-reset-capacity').classList.add('hidden');
+            } else {
+                filters.capacity = capacityId;
+                document.getElementById('btn-reset-capacity').classList.remove('hidden');
+                showToast(`已篩選對應【${getCapacityName(capacityId)}】異常之資源！`);
+            }
+            updateCapacityBtnUI();
+            renderResources();
+            updateFilterTags();
+        }
+
+        function resetCapacityFilter() {
+            filters.capacity = null;
+            document.getElementById('btn-reset-capacity').classList.add('hidden');
+            updateCapacityBtnUI();
+            renderResources();
+            updateFilterTags();
+            showToast("已重設異常項目篩選。");
+        }
+
+        function updateCapacityBtnUI() {
+            document.querySelectorAll('.capacity-btn').forEach(btn => {
+                const id = btn.id.replace('cap-', '');
+                if (id === filters.capacity) {
+                    btn.className = "capacity-btn flex items-center gap-1.5 p-2 rounded-xl border-2 border-teal-500 bg-teal-50 text-left transition shadow-sm text-[11px] font-bold text-teal-800";
+                } else {
+                    btn.className = "capacity-btn flex items-center gap-1.5 p-2 rounded-xl border border-slate-200 text-left hover:bg-slate-50 transition text-[11px] font-medium";
+                }
+            });
+        }
+
+        function toggleType(typeId) {
+            if (filters.type === typeId) {
+                filters.type = null;
+            } else {
+                filters.type = typeId;
+                showToast(`篩選類別：【${getTypeName(typeId)}】`);
+            }
+            updateTypeBtnUI();
+            renderResources();
+            updateFilterTags();
+        }
+
+        function updateTypeBtnUI() {
+            const types = ['medical', 'community', 'aid', 'ltc'];
+            types.forEach(type => {
+                const btn = document.getElementById(`type-${type}`);
+                if (type === filters.type) {
+                    btn.className = "type-btn py-2 px-2.5 rounded-xl border-2 border-teal-600 bg-teal-600 text-white text-[11px] font-semibold transition flex items-center justify-center gap-1 shadow-sm";
+                } else {
+                    btn.className = "type-btn py-2 px-2.5 rounded-xl border border-slate-200 text-[11px] font-medium text-slate-600 hover:bg-slate-50 transition flex items-center justify-center gap-1";
+                }
+            });
+        }
+
+        function handleSearch() {
+            filters.searchQuery = document.getElementById('search-input').value.trim().toLowerCase();
+            renderResources();
+        }
+
+        function updateFilterTags() {
+            // 這個功能主要供 debug 或標籤追蹤
+        }
+
+        function clearAllFilters() {
+            filters.region = null;
+            filters.capacity = null;
+            filters.type = null;
+            filters.searchQuery = '';
+            document.getElementById('search-input').value = '';
+            
+            document.getElementById('btn-reset-region').classList.add('hidden');
+            document.getElementById('btn-reset-capacity').classList.add('hidden');
+            
+            updateRegionBtnUI(null);
+            updateCapacityBtnUI();
+            updateTypeBtnUI();
+            renderResources();
+            showToast("已清除所有手動篩選條件。");
+        }
+
+        // 11. 智慧計畫產生器核心邏輯
+        function manualGeneratePlan() {
+            if (!activeReferralCase) {
+                showToast("⚠️ 請先在個案列冊列表中點選「啟動轉介對接」！");
+                return;
+            }
+            generateReferralPlan();
+            showToast("🔄 計畫書已重新計算並產生！");
+        }
+
+        function generateReferralPlan() {
+            if (!activeReferralCase) return;
+
+            const name = activeReferralCase.name;
+            const area = activeReferralCase.area;
+            const capsList = activeReferralCase.abnormalities;
+
+            let text = `【屏東縣 ICOPE 長者雙軌整合式轉介計畫書】\n`;
+            text += `----------------------------------------------\n`;
+            text += `個案姓名/稱呼：${name}\n`;
+            text += `常居分區環境：屏${getRegionShortName(area)}地區 (與在地網絡進行深度整合)\n`;
+            text += `篩檢判定異常：共出現 ${capsList.length} 項六力異常指標\n`;
+            text += `計畫產出時間：${new Date().toLocaleDateString('zh-TW')} \n`;
+            text += `----------------------------------------------\n\n`;
+
+            text += `💡【轉介處置與對話勸導指引】：\n\n`;
+
+            // 逐一針對異常判定生成
+            capsList.forEach(cap => {
+                if (cap === 'cognitive') {
+                    text += `◆ [認知力異常] (疑似失智/記憶力衰退)\n`;
+                    text += `  ├─ 醫療診斷通報點：\n`;
+                    if (area === 'north') {
+                        text += `     安排至【屏東基督教醫院 失智共照中心】或【屏東榮民總醫院 記憶門診】。\n`;
+                    } else if (area === 'central') {
+                        text += `     安排至【屏東基督教醫院】或東港【安泰醫院 失智共照中心】門診，或【迦樂醫院】專科診斷。\n`;
+                    } else {
+                        text += `     就近前往【東港安泰醫院 失智共照】或恆春在地【恆春基督教醫院 失智共照】診斷。\n`;
+                    }
+                    text += `  ├─ 社區非醫療處置：轉介【屏東縣多層級樂活照顧服務園區】或在地失智據點，進行認知延緩及家屬照顧喘息。\n`;
+                    text += `  🗣️ 勸導對話技巧：「阿公，我們縣政府現在針對長輩記憶力檢查，有提供『愛智憶』專案，去看醫生不只免部分負擔，還有免費專車載我們去，很方便的，我們去走走看好不好？」\n\n`;
+                }
+
+                if (cap === 'mobility') {
+                    text += `◆ [行動力異常] (高跌倒風險、肌少症、衰弱)\n`;
+                    text += `  ├─ 醫療診斷通報點：\n`;
+                    if (area === 'south') {
+                        text += `     引導前往【恆春旅遊醫院 復健科】或【恆春基督教醫院 復健科】評估肌力。\n`;
+                    } else {
+                        text += `     前往【屏東榮民總醫院 高齡醫學科】或【部立屏東醫院 復健科】。\n`;
+                    }
+                    text += `  ├─ 社區非醫療處置：\n`;
+                    text += `     1. 輔具評估：轉介【屏${getRegionShortName(area)}區輔具資源中心】，評估助步器與居家浴室扶手改善，可申請長照 2.0 補助。\n`;
+                    text += `     2. 體能鍛鍊：向衛生所預約當地的「銀髮健身俱樂部」進行肌力阻力訓練。\n`;
+                    text += `  🗣️ 勸導對話技巧：「阿嬤，我看你現在走路有時候會晃，我很擔心你跌倒。我幫你聯絡輔具中心，請治療師免費來家裡幫你看看怎麼加裝扶手，還能申請補助，這樣我們在家洗澡安全多了！」\n\n`;
+                }
+
+                if (cap === 'nutrition') {
+                    text += `◆ [營養力異常] (體重顯著減輕、衰弱)\n`;
+                    text += `  ├─ 醫療診斷通報點：安排至屏基或東港安泰醫院「營養諮詢門診」。\n`;
+                    text += `  ├─ 社區非醫療處置：直接對口【屏東縣社區營養推廣中心 / 08-737-2721】，申請營養師免費一對一到府/電話指導，並引導至鄰近「社區共餐據點」增加進食樂趣。\n`;
+                    text += `  🗣️ 勸導對話技巧：「阿公，你最近三個月體重少這麼多，這樣人容易沒力。衛生局有免費的社區營養師，我幫你聯絡，讓他打電話跟你聊聊平常吃什麼比較容易長肌肉！」\n\n`;
+                }
+
+                if (cap === 'vision') {
+                    text += `◆ [視力異常] (視物模糊/白內障、青光眼高風險)\n`;
+                    text += `  ├─ 醫療診斷通報點：至寶建醫院、輔英醫院等眼科門診精密篩檢。\n`;
+                    text += `  ├─ 社區非醫療處置：聯絡【屏${getRegionShortName(area)}區輔具資源中心】協助配置濾光眼鏡、放大鏡等擴視鏡輔具。\n`;
+                    text += `  🗣️ 勸導對話技巧：「阿嬤，眼睛看不清楚走路非常容易踩空跌倒，我們去眼科檢查一下，有白內障我們就請醫生評估，平常用放大鏡看藥袋也更安全。」\n\n`;
+                }
+
+                if (cap === 'hearing') {
+                    text += `◆ [聽力異常] (溝通困難、重聽)\n`;
+                    text += `  ├─ 醫療診斷通報點：轉介至備有「標準聽力檢測室」之醫院進行純音聽力篩檢（如部屏、屏基、安泰、屏榮）。\n`;
+                    text += `  ├─ 社區非醫療處置：對接【屏${getRegionShortName(area)}區輔具資源中心】媒合愛心助聽器捐贈與政府助聽器補助鑑定。\n`;
+                    text += `  🗣️ 勸導對話技巧：「阿公，你聽不到別人講話，平常跟鄰居聊天很辛苦，也會越來越不想出門。我帶你去找輔具中心篩檢一下，看能不能申請免費助聽器，讓你聽得清清楚楚！」\n\n`;
+                }
+
+                if (cap === 'depression') {
+                    text += `◆ [情緒力異常] (高憂鬱風險、沮喪、失去活力)\n`;
+                    text += `  ├─ 醫療診斷通報點：引導至部立屏東醫院、迦樂醫院、或恆春基督教醫院身心科門診。\n`;
+                    text += `  ├─ 社區非醫療處置：通報【屏東縣社區心理衛生中心（${getAreaMentalCenterName(area)}）】，申請政府免費的一對一關懷與心理諮商。\n`;
+                    text += `  ⚠️ 注意：若出現自傷意圖，請引導或播打 24小時免付費安心專線 1925 協處！\n`;
+                    text += `  🗣️ 勸導對話技巧：「阿公，你最近心情不好，我知道你很悶。我們屏東有免費的心衛諮商，老師人很好，我們讓他來陪你講講話，把心裡的事情說出來好不好？」\n\n`;
+                }
+            });
+
+            // 綜合長照
+            text += `📌【綜合長期照顧處置】：\n`;
+            text += `由於該長輩多項能力退化且日常起居已有失能傾向，建議協助家屬直撥【1966 長照專線】，由照管中心指派個管師，並媒合【屏東分區 A 單位】（A辦電話可於上方資源列表查詢）進行一條龍居家照護配置。\n`;
+            text += `----------------------------------------------\n`;
+            text += `第一線評估人員追蹤備註：本案完成轉介後，請務必於 2~4 週內進行電話關懷或家
